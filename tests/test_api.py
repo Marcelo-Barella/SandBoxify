@@ -1,7 +1,7 @@
 import io
 
 from sandboxify.api import create_app
-from sandboxify.errors import NotFoundError
+from sandboxify.errors import ConflictError, NotFoundError
 
 
 class FakeOrchestrator:
@@ -34,6 +34,16 @@ class FakeOrchestrator:
         if sandbox_id != self._record["id"]:
             raise NotFoundError(f"Sandbox {sandbox_id} was not found.")
         return {"id": sandbox_id, "status": "destroyed"}
+
+
+class ConflictCreateOrchestrator(FakeOrchestrator):
+    def create_sandbox(self, request):
+        raise ConflictError("Port 4000 is already assigned to another sandbox.")
+
+
+class UnexpectedFailureOrchestrator(FakeOrchestrator):
+    def list_sandboxes(self):
+        raise RuntimeError("unexpected failure")
 
 
 def test_post_sandbox_returns_201() -> None:
@@ -109,3 +119,26 @@ def test_delete_sandbox_returns_destroyed() -> None:
     response = client.delete("/sandbox/sbx-a1b2c3")
     assert response.status_code == 200
     assert response.get_json() == {"id": "sbx-a1b2c3", "status": "destroyed"}
+
+
+def test_post_sandbox_conflict_returns_409() -> None:
+    app = create_app(orchestrator=ConflictCreateOrchestrator())
+    client = app.test_client()
+    response = client.post(
+        "/sandbox",
+        json={
+            "frontend_branch": "feature/new-dashboard",
+            "backend_branch": "feature/api-v2",
+            "port": 4000,
+        },
+    )
+    assert response.status_code == 409
+    assert response.get_json() == {"error": "Port 4000 is already assigned to another sandbox."}
+
+
+def test_get_sandboxes_unexpected_error_returns_500() -> None:
+    app = create_app(orchestrator=UnexpectedFailureOrchestrator())
+    client = app.test_client()
+    response = client.get("/sandboxes")
+    assert response.status_code == 500
+    assert response.get_json() == {"error": "unexpected failure"}
