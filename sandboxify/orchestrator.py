@@ -42,8 +42,6 @@ class SandboxOrchestrator:
         labels = {"sandboxify.id": sandbox_id}
         root_created = False
         network_created = False
-        frontend_started = False
-        backend_started = False
         try:
             root_dir.mkdir(parents=True, exist_ok=False)
             root_created = True
@@ -67,7 +65,6 @@ class SandboxOrchestrator:
                 environment=self._backend_runtime_env(sandbox_id),
                 labels=labels,
             )
-            backend_started = True
             self._docker.build_image(
                 context_path=frontend_dir,
                 dockerfile=self._config.frontend_dockerfile_name,
@@ -82,7 +79,6 @@ class SandboxOrchestrator:
                 labels=labels,
                 ports={f"{self._config.frontend_internal_port}/tcp": request.port},
             )
-            frontend_started = True
             record = SandboxRecord(
                 sandbox_id=sandbox_id,
                 status="running",
@@ -108,8 +104,6 @@ class SandboxOrchestrator:
                 containers=container_names,
                 root_created=root_created,
                 network_created=network_created,
-                frontend_started=frontend_started,
-                backend_started=backend_started,
             )
             raise
 
@@ -146,13 +140,9 @@ class SandboxOrchestrator:
         containers: ContainerNames,
         root_created: bool,
         network_created: bool,
-        frontend_started: bool,
-        backend_started: bool,
     ) -> None:
-        if frontend_started:
-            self._docker.remove_container(containers.frontend)
-        if backend_started:
-            self._docker.remove_container(containers.backend)
+        self._docker.remove_container(containers.frontend)
+        self._docker.remove_container(containers.backend)
         if network_created:
             self._docker.remove_network(network_name)
             self._docker.remove_labeled_volumes(sandbox_id)
